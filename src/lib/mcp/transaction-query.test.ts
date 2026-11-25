@@ -38,7 +38,7 @@ function run(
   args: Record<string, unknown> = {},
   now?: number,
 ) {
-  const request = readTransactionQuery({ ...range, ...args }, scope, true, now);
+  const request = readTransactionQuery({ ...range, detail: "full", ...args }, scope, true, now);
   return transactionResult(
     queryTransactions(account(transactions), request.query, scope),
     request,
@@ -307,7 +307,7 @@ test("zero amount is only a flag, and only self-describing bank codes hint refun
   const result = run(rows).transactions!;
   assert.equal(result.filter((row) => row.zero_amount).length, 1);
   assert.equal(result.find((row) => row.zero_amount)!.event_kind, "unknown");
-  assert.equal(result.find((row) => row.amount > 0)!.event_kind, "unknown");
+  assert.equal(result.find((row) => !row.amount_decimal.startsWith("-") && row.amount_decimal !== "0.00")!.event_kind, "unknown");
   assert.equal(result.filter((row) => row.event_kind === "refund").length, 1);
   assert.equal(result.filter((row) => row.event_kind === "reversal").length, 1);
 });

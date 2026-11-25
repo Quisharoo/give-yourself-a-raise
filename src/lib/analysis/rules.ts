@@ -179,10 +179,10 @@ export function getRuleCategory(text: string): CategoryKey | null {
 }
 
 export function detectMerchantFamily(text: string): string | undefined {
-  if (text.includes("apple")) {
+  if (/\bapple\b/.test(text)) {
     return "apple";
   }
-  if (text.includes("amazon") || text.includes("amzn")) {
+  if (/\b(?:amazon|amzn)\b/.test(text)) {
     return "amazon";
   }
   if (text.includes("google")) {
