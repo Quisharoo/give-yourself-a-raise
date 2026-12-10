@@ -271,6 +271,8 @@ export function queryTransactions(
           );
         const row = {
           date: classified.date,
+          booking_date: transaction.booking_date || null,
+          value_date: transaction.value_date || null,
           currency: classified.currency,
           merchant: classified.merchant,
           category_key: classified.classification.categoryKey,
@@ -466,6 +468,8 @@ export function transactionResult(
       project: row.project,
       ...(request.detail === "full"
         ? {
+            booking_date: row.booking_date,
+            value_date: row.value_date,
             raw_descriptor: row.raw_descriptor,
             provider_amount_decimal: row.provider_amount_decimal,
             category_label: row.category_label,
