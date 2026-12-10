@@ -50,7 +50,7 @@ Cursors remain signed for the bank session, user, fixed query, result fingerprin
 
 For a `BOOK` request, `pending` reports separate `PDNG` totals with the same dates, accounts, merchant, amount, and financial filters. Pending charges never enter booked totals. A different explicit status retains its existing meaning.
 
-`find_transactions` returns at most 50 complete rows. A row budget and a 16,000-byte serialized MCP tool-result budget can shorten the page. The result retains JSON text and structured data for client compatibility. `page_limited_by_size` reports shortening, and `next_cursor` continues after the last emitted row. Metadata that cannot fit with one row produces an explicit request error suggesting narrower filters. Full detail adds the raw merchant descriptor and classification evidence.
+`find_transactions` returns at most 50 complete rows. A row budget and a 16,000-byte serialized MCP tool-result budget can shorten the page. The result retains JSON text and structured data for client compatibility. `page_limited_by_size` reports shortening, and `next_cursor` continues after the last emitted row. Metadata that cannot fit with one row produces an explicit request error suggesting narrower filters. Full detail adds the raw merchant descriptor, classification evidence, and separate nullable provider booking and value dates.
 
 ## Freshness and recurrence
 
