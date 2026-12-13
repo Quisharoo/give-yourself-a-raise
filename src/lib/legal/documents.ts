@@ -54,7 +54,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     },
     {
       heading: "Contact",
-      body: "For privacy or deletion requests, email colmquish@gmail.com.",
+      body: "For privacy or deletion requests, email colmquish@gmail.com.", // public-ok: legal contact
     },
   ],
 };
@@ -84,7 +84,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
     },
     {
       heading: "Contact",
-      body: "For questions, email colmquish@gmail.com.",
+      body: "For questions, email colmquish@gmail.com.", // public-ok: legal contact
     },
   ],
 };
