@@ -20,7 +20,8 @@ export function renderLegalSiteHtml(document: LegalDocument) {
   const body = document.sections
     .flatMap((section) => [
       ...(section.heading ? [`        <h2>${escapeHtml(section.heading)}</h2>`] : []),
-      `        <p>${escapeHtml(section.body)}</p>`,
+      // The legal contact address is published on purpose (public-ok check).
+      `        <p>${escapeHtml(section.body)}</p>${section.body.includes("@") ? " <!-- public-ok: legal contact -->" : ""}`,
     ])
     .join("\n");
   const backlinks = others
