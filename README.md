@@ -49,7 +49,7 @@ The app deploys to Vercel Hobby. [render.yaml](render.yaml) is a Render Blueprin
 - `/api/enable-banking/disconnect`: same-origin POST that revokes the connection.
 - `/api/enable-banking/session` and `/analysis`: raw linked-account JSON and the analysis payload.
 - `/mcp` and `/.well-known/oauth-protected-resource`: the authenticated MCP endpoint and its OAuth discovery.
-- `/privacy` and `/terms`: public policies.
+- `/privacy` and `/terms`: public policies. Their text lives once in [src/lib/legal/documents.ts](src/lib/legal/documents.ts); `npm run legal:site` regenerates the GitHub Pages copies in `site/`, and `npm test` fails if they drift.
 
 ## how it works
 
