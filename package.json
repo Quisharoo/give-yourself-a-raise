@@ -10,7 +10,8 @@
     "smoke:mcp": "tsx scripts/smoke-mcp.ts",
     "verify:storage": "tsx scripts/verify-storage.ts",
     "test": "tsx --test src/**/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "legal:site": "tsx scripts/build-legal-site.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.7.1",
@@ -23,12 +24,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@actual-app/api": "^26.5.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "dotenv": "^17.4.2",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
     "tailwindcss": "^4",
