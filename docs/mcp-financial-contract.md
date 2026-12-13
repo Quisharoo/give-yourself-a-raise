@@ -62,6 +62,32 @@ Business merchants with a single observation remain visible as insufficient-evid
 
 Overdue-not-observed requires supported cadence and a fresh, completed request covering the expected date through the evaluation date. It is not proof of cancellation or nonbilling. Failed reads, pending charges, insufficient history, stale coverage, and ambiguous charges cannot establish an overdue charge. `history_complete` remains `unknown` because provider pagination does not prove complete historical bank activity.
 
+## Tool arguments
+
+`get_account_summary` returns an opaque `account_ref` for each account. Search, totals, spending summaries, comparisons and recurring reports accept an optional nonempty `account_refs` array. Omit it to include all linked accounts. Unknown references fail before account data is fetched.
+
+`get_connection_status` reads the provider's actual consent expiry and warns within seven days. Expired consent returns a clear reconnect error.
+
+For example, `find_transactions` accepts:
+
+```json
+{
+  "account_refs": ["acc_reference_from_get_account_summary"],
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "merchant": "coffee",
+  "min_amount": "0.10",
+  "status": "BOOK",
+  "limit": 50
+}
+```
+
+Search and totals share date, merchant, category, absolute `min_amount`, absolute `max_amount`, account and status filters. Amount bounds accept numbers or exact decimal strings. Dates must be real calendar dates, ordered and at most 366 days apart. Dates default to the last 30 days. `get_transaction_totals` takes the same filters without `limit`, `detail` or `cursor` and returns no rows. Pass `next_cursor` as `cursor` for the next page; other filters may be omitted or repeated unchanged.
+
+Supported bank statuses are `BOOK`, `CNCL`, `HOLD`, `OTHR`, `PDNG`, `RJCT` and `SCHD`. Missing or unrecognized status becomes local `UNKNOWN`, never booked. Explicit bank codes are forwarded to the provider and enforced locally. `all` and `UNKNOWN` omit the provider status filter. `all` adds `status_counts` and `totals_by_status` so pending amounts stay distinct from settled ones. Monthly summaries and comparisons use only `BOOK` rows, report excluded status counts, and label their monthly projections as estimates alongside exact period totals.
+
+Balance and transaction `amount_decimal` strings are authoritative. Direction comes from `CRDT` or `DBIT`, independently of the provider amount's sign. Malformed amounts or directions fail with a safe error. Zero amount does not establish an authorization, and a credit does not establish a refund: only self-describing refund or reversal bank codes produce those event hints.
+
 ## Local verification
 
 `npm test` covers the shared classifier and actual MCP transport, scope enforcement, reconnect identity, duplicate and conflicting identity, protected events, whole-result totals, response size, and paging. `npm run smoke:mcp` uses the real SDK and validates published output schemas with synthetic bank data.
