@@ -40,3 +40,11 @@ When ending a work session:
 5. Push only when the user/request explicitly asks for it or approval has been given.
 6. Leave enough context for the next Claude or Codex session to resume cleanly.
 <!-- END BEADS INTEGRATION -->
+
+Delegation principles: [the delegation manifesto](https://github.com/Quisharoo/delegation-manifesto).
+Enforce them with the strongest mechanism that fits (types, generated copies, behaviour tests), never a regex over source.
+When a breach slips through, the fix adds the check that would have caught it, and that check's failure names the principle and the fix.
+
+## Review guidelines
+
+- A new second owner of an existing decision is a blocking finding.
