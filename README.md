@@ -1,6 +1,6 @@
-# Give Yourself a Raise
+# give yourself a raise
 
-Explore spending and recurring charges in a single-owner web app or through ChatGPT via MCP.
+Explore spending and recurring charges in a private web app or ChatGPT, with read-only bank access through Enable Banking.
 
 ## Run locally with sample data
 
@@ -33,3 +33,7 @@ npm run smoke:mcp
 ```
 
 To test storage against a temporary PostgreSQL database, put `initdb`, `pg_ctl` and `psql` on your `PATH` and run `npm run verify:storage`.
+
+## license
+
+MIT, see [LICENSE](LICENSE).
