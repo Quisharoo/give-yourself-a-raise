@@ -278,6 +278,7 @@ export function queryTransactions(
             CATEGORY_LABELS[classified.classification.categoryKey],
           flow_kind: classified.economicFlow,
           purpose: classified.purpose,
+          purpose_source: classified.purposeSource,
           project: classified.project,
           classification_source: classified.matchedOverride
             ? "transaction_override"
@@ -463,6 +464,7 @@ export function transactionResult(
       category_key: row.category_key,
       flow_kind: row.flow_kind,
       purpose: row.purpose,
+      purpose_source: row.purpose_source,
       project: row.project,
       ...(request.detail === "full"
         ? {

@@ -1,4 +1,5 @@
 import type { CategoryKey } from "@/lib/analysis/types";
+import { normalizeText } from "@/lib/analysis/text";
 
 export const CATEGORY_LABELS: Record<CategoryKey, string> = {
   banking_fees: "Banking fees",
@@ -20,6 +21,34 @@ export const CATEGORY_LABELS: Record<CategoryKey, string> = {
   uncertain_shopping: "Uncertain shopping",
   uncategorized: "Uncategorized",
   utilities: "Utilities",
+};
+
+/**
+ * Purpose for an expense that no override or user rule labels. Everyday
+ * categories are personal by default. Categories where business spend is
+ * plausible (subscriptions, travel, fees, ambiguous merchants, anything
+ * uncategorized) stay unassigned until a rule or override says otherwise.
+ */
+export const DEFAULT_PURPOSE_BY_CATEGORY: Record<CategoryKey, "personal" | null> = {
+  banking_fees: null,
+  cash_withdrawal: "personal",
+  coffee_snacks: "personal",
+  delivery: "personal",
+  eating_out: "personal",
+  fx_money_movement: null,
+  grocery: "personal",
+  health_fitness: "personal",
+  housing: "personal",
+  investment_savings: null,
+  shopping_clothing: "personal",
+  shopping_general: "personal",
+  subscriptions: null,
+  transport: "personal",
+  travel: null,
+  uncertain_digital: null,
+  uncertain_shopping: null,
+  uncategorized: null,
+  utilities: "personal",
 };
 
 export const CONTROLLABILITY_SCORES: Record<CategoryKey, number> = {
@@ -154,8 +183,13 @@ const RULES: Array<{
   },
 ];
 
+const NORMALIZED_RULES = RULES.map((rule) => ({
+  ...rule,
+  keywords: rule.keywords.map(normalizeText),
+}));
+
 export function getRuleCategory(text: string): CategoryKey | null {
-  for (const rule of RULES) {
+  for (const rule of NORMALIZED_RULES) {
     if (rule.keywords.some((keyword) => text.includes(keyword))) {
       return rule.categoryKey;
     }

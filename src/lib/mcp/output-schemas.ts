@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   ECONOMIC_FLOWS,
   PURPOSES,
+  PURPOSE_SOURCES,
   financialRuleSchema,
   transactionOverrideSchema,
 } from "@/lib/analysis/classification";
@@ -103,6 +104,11 @@ const transaction = object({
   category_key: category,
   flow_kind: flow,
   purpose,
+  purpose_source: {
+    type: "string",
+    enum: PURPOSE_SOURCES,
+    description: "category_default means no rule labelled this; save a rule or override if it is wrong.",
+  },
   project: nullable(string),
   raw_descriptor: string,
   provider_amount_decimal: decimal,

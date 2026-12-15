@@ -26,7 +26,7 @@ const cases = [
   ["Apple.com/bill", "9.990", "EUR", "apple", "personal", null],
   ["Apple.com/bill", "9.99", "USD", "apple", "business", "INCREMNT"],
   ["Apple.com/bill", "19.99", "EUR", "apple", "business", "INCREMNT"],
-  ["Applegreen", "19.99", "EUR", "applegreen", "unassigned", null],
+  ["Applegreen", "19.99", "EUR", "applegreen", "personal", null],
   ["Awx*JoinBrands", "20", "EUR", "join_brands", "business", "INCREMNT"],
   ["Join Brands", "20", "EUR", "join_brands", "business", "INCREMNT"],
   ["Joinbrands.com", "20", "EUR", "join_brands", "business", "INCREMNT"],
@@ -508,4 +508,65 @@ test("one-off overrides protect financial events and ambiguous bank identities",
       delete process.env.BANK_CONNECTION_ENCRYPTION_KEY;
     else process.env.BANK_CONNECTION_ENCRYPTION_KEY = originalKey;
   }
+});
+
+test("everyday spend with no rule defaults to personal and says so", () => {
+  for (const [merchant, code] of [
+    ["Mcdonalds 7050", "CARD_PAYMENT"],
+    ["Lidl Ireland Ltd", "CARD_PAYMENT"],
+    ["Deliveroo", "CARD_PAYMENT"],
+    ["Freenow* Dbnvs5-2", "CARD_PAYMENT"],
+    ["free-now.com", "CARD_PAYMENT"],
+    ["Cash at Boi Montrose", "ATM"],
+  ] as const) {
+    const result = normalizeTransaction("account", row(merchant, "10.00", "EUR", "DBIT", code), INITIAL_OWNER_RULES);
+    assert.equal(result.purpose, "personal", merchant);
+    assert.equal(result.purposeSource, "category_default", merchant);
+  }
+});
+
+test("spend where business is plausible stays unassigned without a rule", () => {
+  for (const [merchant, code] of [
+    ["Claude.ai Subscription", "CARD_PAYMENT"],
+    ["Hetzner", "CARD_PAYMENT"],
+    ["Eurowings", "CARD_PAYMENT"],
+    ["Apple.com/ie", "CARD_PAYMENT"],
+    ["Sq *unknown Vendor", "CARD_PAYMENT"],
+    ["Premium Repricing 1 plan fee", "CHARGE"],
+    ["Yuno Energy", "TRANSFER"],
+  ] as const) {
+    const result = normalizeTransaction("account", row(merchant, "10.00", "EUR", "DBIT", code));
+    assert.equal(result.purpose, "unassigned", merchant);
+    assert.equal(result.purposeSource, "none", merchant);
+  }
+  const refund = normalizeTransaction("account", row("Lidl Ireland Ltd", "10.00", "EUR", "CRDT"));
+  assert.equal(refund.purpose, "unassigned");
+});
+
+test("a user rule beats the category default", async () => {
+  const { financialRuleSchema } = await import("./classification");
+  const rule = financialRuleSchema.parse({
+    id: "lidl-business",
+    priority: 100,
+    merchant_text: "lidl",
+    direction: "debit",
+    except_amount: null,
+    purpose: "business",
+    project: "Office",
+    flow_kind: "expense",
+  });
+  const result = normalizeTransaction("account", row("Lidl Ireland Ltd"), [rule]);
+  assert.equal(result.purpose, "business");
+  assert.equal(result.purposeSource, "user_rule");
+});
+
+test("category keywords with punctuation match normalized merchant text", () => {
+  assert.equal(
+    normalizeTransaction("account", row("Claude.ai Subscription")).classification.categoryKey,
+    "subscriptions",
+  );
+  assert.equal(
+    normalizeTransaction("account", row("free-now.com")).classification.categoryKey,
+    "transport",
+  );
 });
