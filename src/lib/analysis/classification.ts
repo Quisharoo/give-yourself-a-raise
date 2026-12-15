@@ -17,9 +17,11 @@ import type {
 } from "@/lib/enable-banking/types";
 import {
   AMBIGUOUS_FAMILIES,
+  DEFAULT_PURPOSE_BY_CATEGORY,
   detectMerchantFamily,
   getRuleCategory,
 } from "@/lib/analysis/rules";
+import { normalizeText } from "@/lib/analysis/text";
 import type {
   TransactionClassification,
   CategoryKey,
@@ -36,6 +38,14 @@ export const ECONOMIC_FLOWS = [
   "unknown",
 ] as const;
 export const PURPOSES = ["business", "personal", "unassigned"] as const;
+/** Where a transaction's purpose came from, strongest first. */
+export const PURPOSE_SOURCES = [
+  "transaction_override",
+  "user_rule",
+  "category_default",
+  "none",
+] as const;
+export type PurposeSource = (typeof PURPOSE_SOURCES)[number];
 const exactMoneySchema = z
   .object({
     currency: z.string().regex(/^[A-Z]{3}$/),
@@ -127,6 +137,7 @@ export interface NormalizedTransaction {
   sourceKey: string;
   economicFlow: (typeof ECONOMIC_FLOWS)[number];
   purpose: (typeof PURPOSES)[number];
+  purposeSource: PurposeSource;
   project: string | null;
   matchedRuleId: string | null;
 }
@@ -427,6 +438,18 @@ export function normalizeTransaction(
     classification = { ...classification, flowKind: "income_or_refund" };
   else if (classification.flowKind === "unknown")
     classification = { ...classification, flowKind: "behavioural_spend" };
+  function purposeOf(): Pick<NormalizedTransaction, "purpose" | "purposeSource"> {
+    if (override?.purpose)
+      return { purpose: override.purpose, purposeSource: "transaction_override" };
+    if (rule?.purpose) return { purpose: rule.purpose, purposeSource: "user_rule" };
+    const fallback =
+      economicFlow === "expense" && code !== "TRANSFER"
+        ? DEFAULT_PURPOSE_BY_CATEGORY[classification.categoryKey]
+        : null;
+    return fallback
+      ? { purpose: fallback, purposeSource: "category_default" }
+      : { purpose: "unassigned", purposeSource: "none" };
+  }
   return {
     transactionRef: context?.ref ?? null,
     overrideSupported: context?.supported ?? false,
@@ -449,7 +472,7 @@ export function normalizeTransaction(
       )
       .digest("hex"),
     economicFlow,
-    purpose: override?.purpose ?? rule?.purpose ?? "unassigned",
+    ...purposeOf(),
     project: override ? override.project : (rule?.project ?? null),
     matchedRuleId: rule?.id ?? null,
     absAmount,
@@ -711,16 +734,9 @@ function buildClassification(
 }
 
 function containsAny(text: string, keywords: string[]) {
-  return keywords.some((keyword) => text.includes(keyword));
+  return keywords.some((keyword) => text.includes(normalizeText(keyword)));
 }
 
-function normalizeText(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-}
 
 export function normalizeAccountTransactions(
   account: EnableBankingAccountSnapshot,
