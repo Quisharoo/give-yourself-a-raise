@@ -1511,3 +1511,50 @@ test("clearing a one-off restores current merchant rules and remains scoped, iso
     else process.env.BANK_CONNECTION_ENCRYPTION_KEY = previousKey;
   }
 });
+
+test("connection status names each account's ref stability", async () => {
+  const previousKey = process.env.BANK_CONNECTION_ENCRYPTION_KEY;
+  process.env.BANK_CONNECTION_ENCRYPTION_KEY = Buffer.alloc(32, 31).toString("base64");
+  try {
+    const { dependencies } = syntheticBank();
+    dependencies.getSession = async () => ({
+      accounts: ["stable-account", "missing-details", "no-hash"],
+    });
+    dependencies.getAccountDetails = async (accountId) => {
+      if (accountId === "missing-details") throw new Error("details failed");
+      return accountId === "stable-account"
+        ? { identification_hash: "hash", currency: "EUR", cash_account_type: "CACC" }
+        : { currency: "EUR" };
+    };
+    const status = z
+      .object({
+        accounts: z.array(
+          z.object({ account_ref: z.string(), account_ref_stability: z.string() }),
+        ),
+      })
+      .parse(content(await call(dependencies, "get_connection_status", {})));
+    assert.deepEqual(
+      status.accounts.map((account) => account.account_ref_stability),
+      ["stable", "details_unavailable", "no_identification_hash"],
+    );
+    const summary = z
+      .object({
+        accounts: z.array(z.object({ account_ref_stability: z.string() })),
+      })
+      .parse(
+        content(
+          await call(dependencies, "get_account_summary", {
+            date_from: "2026-01-01",
+            date_to: "2026-01-31",
+          }),
+        ),
+      );
+    assert.deepEqual(
+      summary.accounts.map((account) => account.account_ref_stability),
+      ["stable", "details_unavailable", "no_identification_hash"],
+    );
+  } finally {
+    if (previousKey === undefined) delete process.env.BANK_CONNECTION_ENCRYPTION_KEY;
+    else process.env.BANK_CONNECTION_ENCRYPTION_KEY = previousKey;
+  }
+});

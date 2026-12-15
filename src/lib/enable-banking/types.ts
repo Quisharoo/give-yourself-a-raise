@@ -42,11 +42,26 @@ export interface EnableBankingAuthorizationResponse {
   [key: string]: unknown;
 }
 
+/**
+ * Why an account's ref will or won't survive a reconnect. Anything but
+ * "stable" means the ref comes from the session-scoped uid, which changes
+ * whenever the bank is reconnected.
+ */
+export const ACCOUNT_REF_STABILITIES = [
+  "stable",
+  "details_unavailable",
+  "details_invalid",
+  "no_identification_hash",
+  "duplicate_identity",
+] as const;
+export type AccountRefStability = (typeof ACCOUNT_REF_STABILITIES)[number];
+
 export interface EnableBankingSessionAccountReference {
   iban?: string;
   name?: string;
   uid: string;
   stableIdentity?: string;
+  refStability?: AccountRefStability;
   details?: EnableBankingAccountDetails;
 }
 

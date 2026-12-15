@@ -14,7 +14,7 @@ import {
   getAccountDetails,
   hasEnableBankingConfig,
 } from "@/lib/enable-banking/client";
-import { bankAccountIdentity } from "@/lib/transactions-identity";
+import { resolveAccountIdentities } from "@/lib/transactions-identity";
 import { writeEnableBankingCapture } from "@/lib/enable-banking/local-capture";
 
 export const runtime = "nodejs";
@@ -58,30 +58,20 @@ export async function GET(request: NextRequest) {
       extractPsuHeaders(request.headers),
     );
 
-    await Promise.all(
-      overview.accounts.map(async (account) => {
-        try {
-          const details = await getAccountDetails(
-            account.accountId,
-            extractPsuHeaders(request.headers),
-          );
-          account.stableIdentity = bankAccountIdentity(
-            connection.provider,
-            connection.country,
-            details,
-          ).stableIdentity;
-        } catch {}
-      }),
+    const identities = resolveAccountIdentities(
+      connection.provider,
+      connection.country,
+      await Promise.all(
+        overview.accounts.map((account) =>
+          getAccountDetails(account.accountId, extractPsuHeaders(request.headers))
+            .then((raw) => ({ raw }))
+            .catch(() => "unavailable" as const),
+        ),
+      ),
     );
-    const identities = overview.accounts.map(
-      (account) => account.stableIdentity,
-    );
-    for (const account of overview.accounts)
-      if (
-        identities.filter((identity) => identity === account.stableIdentity)
-          .length > 1
-      )
-        account.stableIdentity = undefined;
+    overview.accounts.forEach((account, index) => {
+      account.stableIdentity = identities[index].stableIdentity;
+    });
     const accountIdentities = Object.fromEntries(
       overview.accounts.flatMap((account) =>
         account.stableIdentity
