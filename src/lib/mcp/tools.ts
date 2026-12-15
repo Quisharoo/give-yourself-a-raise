@@ -35,6 +35,10 @@ import {
   type FinancialFilter,
 } from "@/lib/analysis/classification";
 import { analysisOutput } from "./presentation";
+import type {
+  AccountRefStability,
+  EnableBankingSession,
+} from "@/lib/enable-banking/types";
 import {
   detectRecurring,
   observedMerchantChanges,
@@ -431,6 +435,13 @@ async function executeTool(
       country: connection.country,
       provider: connection.provider,
       reconnect_url: new URL("/", appBaseUrl).toString(),
+      accounts: session.accounts.map((account) => ({
+        account_ref: accountRef(
+          scope,
+          typeof account === "string" ? account : account.uid,
+        ),
+        account_ref_stability: refStabilityOf(account),
+      })),
       data_status: await currentAccountObservations(),
     });
   if (consent.state === "expired")
@@ -510,6 +521,12 @@ async function executeTool(
     const result = {
       accounts: accounts.map((account, index) => ({
         account_ref: accountRef(scope, account.accountId),
+        account_ref_stability: refStabilityOf(
+          session.accounts.find(
+            (entry) =>
+              typeof entry !== "string" && entry.uid === account.accountId,
+          ) ?? account.accountId,
+        ),
         account_type: safeAccountType(details[index]?.cash_account_type),
         currency: safeAccountCurrency(details[index]?.currency),
         details_available: details[index] !== null,
@@ -677,6 +694,14 @@ async function executeTool(
     );
   }
   return toolError("unknown_tool", "Unknown banking tool.", appBaseUrl);
+}
+
+function refStabilityOf(
+  account: EnableBankingSession["accounts"][number],
+): AccountRefStability {
+  return typeof account === "string"
+    ? "details_unavailable"
+    : (account.refStability ?? "details_unavailable");
 }
 
 export function safeAccountType(value: unknown): string | null {

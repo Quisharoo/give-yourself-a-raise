@@ -8,6 +8,7 @@ import {
 } from "@/lib/analysis/classification";
 import { CATEGORY_LABELS } from "@/lib/analysis/rules";
 import { BANK_TRANSACTION_STATUSES } from "@/lib/transactions";
+import { ACCOUNT_REF_STABILITIES } from "@/lib/enable-banking/types";
 
 type Schema = Record<string, unknown>;
 const string = { type: "string" };
@@ -67,6 +68,11 @@ const consent = object({
   expiry_source: { type: "string", enum: ["unknown", "provider"] },
   warning: nullable(string),
 });
+const refStability = {
+  type: "string",
+  enum: ACCOUNT_REF_STABILITIES,
+  description: "Whether account_ref survives a bank reconnect. Anything but stable names why it will change.",
+};
 const observations = { consent, data_status: dataStatus };
 const error = object({
   error: object({ code: string, message: string, reconnect_url: string }),
@@ -170,13 +176,16 @@ export const OUTPUT_SCHEMAS = {
       object({ connected: { const: false }, connect_url: string, message: string }),
       object({
         connected: { const: true }, connected_at: string, consent_expires_at: nullable(string),
-        country: string, provider: string, reconnect_url: string, ...observations,
-      }),
+        country: string, provider: string, reconnect_url: string,
+        accounts: array(object({ account_ref: string, account_ref_stability: refStability })),
+        ...observations,
+      }, ["accounts"]),
     ]
   }),
   get_account_summary: output(object({
     accounts: array(object({
-      account_ref: string, account_type: nullable(string), currency: nullable(currency),
+      account_ref: string, account_ref_stability: refStability,
+      account_type: nullable(string), currency: nullable(currency),
       details_available: boolean,
       balances: array(object({
         amount_decimal: decimal, currency, type: nullable(string),

@@ -9,7 +9,7 @@
     "lint": "eslint",
     "smoke:mcp": "tsx scripts/smoke-mcp.ts",
     "verify:storage": "tsx scripts/verify-storage.ts",
-    "test": "tsx --test src/**/*.test.ts",
+    "test": "tsx --test 'src/**/*.test.ts'",
     "typecheck": "tsc --noEmit",
     "legal:site": "tsx scripts/build-legal-site.ts"
   },

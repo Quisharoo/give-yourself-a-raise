@@ -6,7 +6,7 @@ import type { BankConnection } from "../connections/store";
 import { EnableBankingError } from "../enable-banking/client";
 import type { EnableBankingAccountSnapshot } from "../enable-banking/types";
 import { normalizeAccountTransactions } from "../analysis/classification";
-import { bankAccountIdentity } from "../transactions-identity";
+import { resolveAccountIdentities } from "../transactions-identity";
 import { syntheticPersistence } from "../mcp/fixtures";
 
 const require = createRequire(import.meta.url);
@@ -105,7 +105,7 @@ test("dashboard observations suppress a conflicting saved override and refuse la
     const subject = "user_private_owner";
     const account: EnableBankingAccountSnapshot = {
       accountId: "rotating-account",
-      stableIdentity: bankAccountIdentity("Test", "IE", accountDetails).stableIdentity,
+      stableIdentity: resolveAccountIdentities("Test", "IE", [{ raw: accountDetails }])[0].stableIdentity,
       balances: [],
       transactions: [{
         entry_reference: "one-entry",

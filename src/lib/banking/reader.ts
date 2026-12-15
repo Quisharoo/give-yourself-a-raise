@@ -1,4 +1,4 @@
-import { bankAccountIdentity } from "@/lib/transactions-identity";
+import { resolveAccountIdentities } from "@/lib/transactions-identity";
 import { randomUUID } from "node:crypto";
 import {
   getBankConnection,
@@ -107,41 +107,31 @@ export async function readBankSession(
   } catch (error) {
     throw safeBankFailure(error);
   }
-  const accounts = await Promise.all(
-    session.accounts.map(async (entry) => {
-      const account = typeof entry === "string" ? { uid: entry } : entry;
-      try {
-        return {
-          ...account,
-          ...bankAccountIdentity(
-            connection.provider,
-            connection.country,
-            await deps.getAccountDetails(account.uid),
-          ),
-        };
-      } catch (error) {
-        if (safeBankFailure(error).code === "consent_expired")
-          throw safeBankFailure(error);
-        return {
-          uid: account.uid,
-          name: account.name,
-          stableIdentity: undefined,
-        };
-      }
-    }),
+  const references = session.accounts.map((entry) =>
+    typeof entry === "string" ? { uid: entry } : entry,
   );
-  const identities = accounts
-    .map((account) => account.stableIdentity)
-    .filter(Boolean);
+  const identities = resolveAccountIdentities(
+    connection.provider,
+    connection.country,
+    await Promise.all(
+      references.map(async (account) => {
+        try {
+          return { raw: await deps.getAccountDetails(account.uid) };
+        } catch (error) {
+          if (safeBankFailure(error).code === "consent_expired")
+            throw safeBankFailure(error);
+          return "unavailable" as const;
+        }
+      }),
+    ),
+  );
   session = {
     ...session,
-    accounts: accounts.map((account) =>
-      account.stableIdentity &&
-      identities.filter((value) => value === account.stableIdentity).length !==
-        1
-        ? { ...account, stableIdentity: undefined }
-        : account,
-    ),
+    accounts: references.map((account, index) => ({
+      uid: account.uid,
+      name: account.name,
+      ...identities[index],
+    })),
   };
   const expiresAt = sessionConsentExpiry(session);
   await deps.updateConsentExpiry(connection, expiresAt);

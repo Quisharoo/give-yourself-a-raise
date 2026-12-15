@@ -1,4 +1,8 @@
-import { enableBankingAccountDetailsSchema } from "./enable-banking/types";
+import {
+  enableBankingAccountDetailsSchema,
+  type AccountRefStability,
+  type EnableBankingAccountDetails,
+} from "./enable-banking/types";
 import { createHmac } from "node:crypto";
 
 export interface TransactionIdentity {
@@ -23,22 +27,50 @@ export function stableRef(
     .digest("base64url")}`;
 }
 
-export function bankAccountIdentity(
+export interface ResolvedAccountIdentity {
+  details?: EnableBankingAccountDetails;
+  stableIdentity?: string;
+  refStability: AccountRefStability;
+}
+
+/** The account-details response, or "unavailable" when the request failed. */
+export type AccountDetailsResult = { raw: unknown } | "unavailable";
+
+/**
+ * The one owner of account identity: decides, for every account in a session,
+ * which identity its ref is built from and why.
+ */
+export function resolveAccountIdentities(
   provider: string,
   country: string,
-  rawDetails: unknown,
-) {
-  const details = enableBankingAccountDetailsSchema.parse(rawDetails);
-  return {
-    details,
-    stableIdentity: details.identification_hash
-      ? JSON.stringify([
-          provider,
-          country,
-          details.identification_hash,
-          details.currency ?? null,
-          details.cash_account_type ?? null,
-        ])
-      : undefined,
-  };
+  results: AccountDetailsResult[],
+): ResolvedAccountIdentity[] {
+  const resolved = results.map((result): ResolvedAccountIdentity => {
+    if (result === "unavailable") return { refStability: "details_unavailable" };
+    const parsed = enableBankingAccountDetailsSchema.safeParse(result.raw);
+    if (!parsed.success) return { refStability: "details_invalid" };
+    const details = parsed.data;
+    if (!details.identification_hash)
+      return { details, refStability: "no_identification_hash" };
+    return {
+      details,
+      refStability: "stable",
+      stableIdentity: JSON.stringify([
+        provider,
+        country,
+        details.identification_hash,
+        details.currency ?? null,
+        details.cash_account_type ?? null,
+      ]),
+    };
+  });
+  const counts = new Map<string, number>();
+  for (const { stableIdentity } of resolved)
+    if (stableIdentity)
+      counts.set(stableIdentity, (counts.get(stableIdentity) ?? 0) + 1);
+  return resolved.map((account) =>
+    account.stableIdentity && counts.get(account.stableIdentity) !== 1
+      ? { details: account.details, refStability: "duplicate_identity" }
+      : account,
+  );
 }
