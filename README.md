@@ -12,10 +12,10 @@ export PRIVATE_PLUGIN_SUBJECT=local
 export APP_LOGIN_PASSWORD="$(openssl rand -hex 12)"
 export APP_LOGIN_SECRET="$(openssl rand -hex 32)"
 echo "$APP_LOGIN_PASSWORD"
-npm run dev -- --hostname 127.0.0.1
+npm run dev -- --hostname localhost
 ```
 
-Open the local URL printed by Next.js and sign in with the printed password. Look for **Sample analysis**. The missing Enable Banking warning is expected.
+Keep `localhost`: with `127.0.0.1`, Next.js forwards requests to `localhost` and every page fails with "socket hang up". Open the local URL printed by Next.js and sign in with the printed password. Look for **Sample analysis**. The missing Enable Banking warning is expected.
 
 ## Connect a bank or ChatGPT
 
