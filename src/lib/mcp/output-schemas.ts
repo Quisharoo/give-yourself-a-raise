@@ -78,7 +78,8 @@ const observations = { consent, data_status: dataStatus };
 const error = object({
   error: object({ code: string, message: string, reconnect_url: string }),
   data_status: dataStatus,
-});
+  consent,
+}, ["consent"]);
 const totals = array(object({
   currency, count, debit: decimal, credit: decimal, net: decimal,
 }));
