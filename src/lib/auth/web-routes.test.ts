@@ -58,7 +58,7 @@ replaceExports("../enable-banking/client", {
   getSessionOverview: async (sessionId: string) => {
     effects.push(`read:${sessionId}`);
     if (readFailure) throw readFailure;
-    return { accounts: analysisAccounts, session: { session_id: "private-provider-session", accounts: [] } };
+    return { accounts: analysisAccounts, session: { session_id: "private-provider-session", accounts: analysisAccounts.map(({ accountId }) => accountId) } };
   },
   getAccountDetails: async () => accountDetails,
   getSession: async (sessionId: string) => { effects.push(`read:${sessionId}`); return { accounts: [], session_id: "private-provider-session" }; },

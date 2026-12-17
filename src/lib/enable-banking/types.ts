@@ -61,6 +61,7 @@ export interface EnableBankingSessionAccountReference {
   name?: string;
   uid: string;
   stableIdentity?: string;
+  legacyStableIdentity?: string;
   refStability?: AccountRefStability;
   details?: EnableBankingAccountDetails;
 }
@@ -68,6 +69,7 @@ export interface EnableBankingSessionAccountReference {
 export interface EnableBankingSession {
   access?: { valid_until?: unknown };
   accounts: Array<EnableBankingSessionAccountReference | string>;
+  accounts_data?: Array<{ uid: string; identification_hash: string }>;
   session_id?: string;
   [key: string]: unknown;
 }
@@ -120,8 +122,10 @@ export interface EnableBankingTransactionsResponse {
 export interface EnableBankingAccountSnapshot {
   accountId: string;
   stableIdentity?: string;
+  legacyStableIdentity?: string;
   unsupportedTransactionRefs?: string[];
   classificationAccountRef?: string;
+  classificationAccountAliases?: string[];
   balances: EnableBankingBalance[];
   iban?: string;
   name?: string;

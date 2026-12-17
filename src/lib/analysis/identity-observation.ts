@@ -13,13 +13,15 @@ export async function observeAccountTransactionIdentities(
   const identities = accounts
     .flatMap((account) => normalizeAccountTransactions(account, snapshot))
     .flatMap((row) =>
-      row.transactionRef && row.identityEvidence
-        ? [{
-            transaction_ref: row.transactionRef,
-            evidence: row.identityEvidence,
-            supported: row.overrideSupported,
-          }]
-        : [],
+      [...new Set([row.transactionRef, row.alternateTransactionRef])].flatMap(
+        (ref) => ref && row.identityEvidence
+          ? [{
+              transaction_ref: ref,
+              evidence: row.identityEvidence,
+              supported: row.overrideSupported,
+            }]
+          : [],
+      ),
     );
   const observed = await observe(snapshot.subject, identities);
   const unsupported = observed

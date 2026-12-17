@@ -81,6 +81,7 @@ export interface QueryScope {
   subject: string;
   sessionId: string;
   accountIdentities?: Record<string, string>;
+  accountAliases?: Record<string, string[]>;
 }
 const cursorSchema = z
   .object({
@@ -114,17 +115,18 @@ export function selectAccounts(
   const accounts = session.accounts.map((account) =>
     typeof account === "string" ? { uid: account } : account,
   );
-  const known = new Map(
-    accounts.map((account) => [accountRef(scope, account.uid), account]),
-  );
-  if (refs.some((ref) => !known.has(ref)))
-    throw new TransactionInputError(
-      "Unknown account reference for this connection. Refresh get_account_summary.",
+  const selected = new Set<string>();
+  for (const ref of refs) {
+    const matches = accounts.filter((account) =>
+      accountRef(scope, account.uid) === ref || scope.accountAliases?.[account.uid]?.includes(ref),
     );
-  return accounts.filter(
-    (account) =>
-      refs.length === 0 || refs.includes(accountRef(scope, account.uid)),
-  );
+    if (matches.length !== 1)
+      throw new TransactionInputError(
+        "Unknown account reference for this connection or the reference is ambiguous. Refresh get_account_summary.",
+      );
+    selected.add(matches[0].uid);
+  }
+  return accounts.filter((account) => refs.length === 0 || selected.has(account.uid));
 }
 
 export function dateRange(dateFrom: string, dateTo: string) {
