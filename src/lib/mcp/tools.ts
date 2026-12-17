@@ -15,6 +15,7 @@ import {
   readBankAccounts,
   safeBankFailure,
   BankReadError,
+  consentStatus,
   balanceOutput,
   assertCurrentConnection,
 } from "@/lib/banking/reader";
@@ -309,6 +310,7 @@ export function createMcpServer(
         failure.message,
         appBaseUrl,
         failure.dataStatus,
+        failure.consent,
       );
     }
   });
@@ -402,6 +404,7 @@ async function executeTool(
       failure.code,
       failure.message,
       await dependencies.getAccountFetchObservations(connection),
+      failure.consent,
     );
   }
   const { session, consent } = sessionResult;
@@ -442,13 +445,18 @@ async function executeTool(
         ),
         account_ref_stability: refStabilityOf(account),
       })),
-      data_status: await currentAccountObservations(),
+      data_status: session.status === "EXPIRED"
+      ? await dependencies.getAccountFetchObservations(connection)
+      : await currentAccountObservations(),
     });
   if (consent.state === "expired")
     throw new BankReadError(
       "consent_expired",
       "Bank consent has expired. Reconnect your bank.",
-      await currentAccountObservations(),
+      session.status === "EXPIRED"
+        ? await dependencies.getAccountFetchObservations(connection)
+        : await currentAccountObservations(),
+      consent,
     );
   const rules: ClassificationSnapshot = dependencies.getClassificationSnapshot
     ? await dependencies.getClassificationSnapshot(subject)
@@ -472,7 +480,17 @@ async function executeTool(
       refs,
       status,
       balances,
-    );
+    ).catch((error: unknown) => {
+      if (!(error instanceof BankReadError) || error.code === "connection_changed") throw error;
+      throw new BankReadError(
+        error.code,
+        error.message,
+        error.dataStatus,
+        error.code === "consent_expired"
+          ? consentStatus(consent.expires_at, Date.now(), true)
+          : consent,
+      );
+    });
     await observeAccountTransactionIdentities(
       result.accounts,
       rules,
@@ -792,6 +810,7 @@ function toolError(
   message: string,
   appBaseUrl: string,
   dataStatus: AccountFetchObservation[] = [],
+  consent?: ReturnType<typeof consentStatus>,
 ): CallToolResult {
   const structuredContent = {
     error: {
@@ -800,6 +819,7 @@ function toolError(
       reconnect_url: new URL("/", appBaseUrl).toString(),
     },
     data_status: dataStatus,
+    ...(consent && { consent }),
   };
   return {
     content: [{ text: JSON.stringify(structuredContent), type: "text" }],

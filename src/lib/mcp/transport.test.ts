@@ -1558,3 +1558,36 @@ test("connection status names each account's ref stability", async () => {
     else process.env.BANK_CONNECTION_ENCRYPTION_KEY = previousKey;
   }
 });
+
+test("MCP carries the renewal warning through provider failure, and exposes provider expiry without fetching details", async () => {
+  const { EnableBankingError } = await import("../enable-banking/client");
+  const { dependencies } = syntheticBank();
+  const baseConnection = (await dependencies.getBankConnection("owner"))!;
+  const expiry = new Date(Date.now() + 6 * 86400000).toISOString();
+  dependencies.getBankConnection = async () => ({
+    ...baseConnection,
+    consentExpiresAt: expiry,
+  });
+  const consent = z.object({ state: z.string(), warning: z.string().nullable() });
+  dependencies.getSession = async () => {
+    throw new EnableBankingError("Synthetic outage", 503);
+  };
+  const failed = await call(dependencies, "find_transactions", range);
+  assert.equal(failed.isError, true);
+  assert.deepEqual(consent.parse(content(failed).consent), {
+    state: "expiring",
+    warning: "Bank consent expires within seven days. Reconnect soon.",
+  });
+  dependencies.getSession = async () => ({
+    accounts: ["synthetic-account"],
+    access: { valid_until: expiry },
+    status: "EXPIRED",
+  });
+  dependencies.getAccountDetails = async () => assert.fail("Expired accounts need no live details");
+  const expired = await call(dependencies, "find_transactions", range);
+  assert.equal(expired.isError, true);
+  assert.deepEqual(consent.parse(content(expired).consent), {
+    state: "expired",
+    warning: null,
+  });
+});

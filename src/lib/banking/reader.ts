@@ -56,6 +56,7 @@ export class BankReadError extends Error {
     public readonly code: string,
     message: string,
     public readonly dataStatus: AccountFetchObservation[] = [],
+    public readonly consent?: ReturnType<typeof consentStatus>,
   ) {
     super(message);
   }
@@ -77,13 +78,13 @@ export function safeBankFailure(error: unknown): BankReadError {
     "The bank-data request failed. Retry or reconnect your bank.",
   );
 }
-export function consentStatus(expiresAt: string | null, now = Date.now()) {
+export function consentStatus(expiresAt: string | null, now = Date.now(), providerExpired = false) {
   const remaining = expiresAt === null ? null : Date.parse(expiresAt) - now;
   const state =
-    remaining === null
-      ? "unknown"
-      : remaining <= 0
-        ? "expired"
+    providerExpired || (remaining !== null && remaining <= 0)
+      ? "expired"
+      : remaining === null
+        ? "unknown"
         : remaining <= 7 * 86400000
           ? "expiring"
           : "active";
@@ -101,42 +102,54 @@ export async function readBankSession(
   connection: BankConnection,
   deps: BankDependencies,
 ) {
-  let session: EnableBankingSession;
+  let consent = consentStatus(connection.consentExpiresAt);
   try {
-    session = await deps.getSession(connection.sessionId);
+    let session = await deps.getSession(connection.sessionId);
+    const expiresAt = sessionConsentExpiry(session);
+    consent = consentStatus(expiresAt, Date.now(), session.status === "EXPIRED");
+    await deps.updateConsentExpiry(connection, expiresAt);
+    await assertCurrentConnection(connection, deps);
+    if (session.status === "EXPIRED") return { session: { ...session, accounts: [] }, consent };
+    const references = session.accounts.map((entry) =>
+      typeof entry === "string" ? { uid: entry } : entry,
+    );
+    const identities = resolveAccountIdentities(
+      connection.provider,
+      connection.country,
+      await Promise.all(
+        references.map(async (account) => {
+          try {
+            return { raw: await deps.getAccountDetails(account.uid) };
+          } catch (error) {
+            if (safeBankFailure(error).code === "consent_expired")
+              throw safeBankFailure(error);
+            return "unavailable" as const;
+          }
+        }),
+      ),
+    );
+    session = {
+      ...session,
+      accounts: references.map((account, index) => ({
+        uid: account.uid,
+        name: account.name,
+        ...identities[index],
+      })),
+    };
+    return { session, consent };
   } catch (error) {
-    throw safeBankFailure(error);
+    const failure = safeBankFailure(error);
+    throw new BankReadError(
+      failure.code,
+      failure.message,
+      failure.dataStatus,
+      failure.code === "connection_changed"
+        ? undefined
+        : failure.code === "consent_expired"
+          ? consentStatus(consent.expires_at, Date.now(), true)
+          : consent,
+    );
   }
-  const references = session.accounts.map((entry) =>
-    typeof entry === "string" ? { uid: entry } : entry,
-  );
-  const identities = resolveAccountIdentities(
-    connection.provider,
-    connection.country,
-    await Promise.all(
-      references.map(async (account) => {
-        try {
-          return { raw: await deps.getAccountDetails(account.uid) };
-        } catch (error) {
-          if (safeBankFailure(error).code === "consent_expired")
-            throw safeBankFailure(error);
-          return "unavailable" as const;
-        }
-      }),
-    ),
-  );
-  session = {
-    ...session,
-    accounts: references.map((account, index) => ({
-      uid: account.uid,
-      name: account.name,
-      ...identities[index],
-    })),
-  };
-  const expiresAt = sessionConsentExpiry(session);
-  await deps.updateConsentExpiry(connection, expiresAt);
-  await assertCurrentConnection(connection, deps);
-  return { session, consent: consentStatus(expiresAt) };
 }
 export async function assertCurrentConnection(
   connection: BankConnection,
