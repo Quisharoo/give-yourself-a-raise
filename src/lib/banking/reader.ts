@@ -1,4 +1,4 @@
-import { resolveAccountIdentities } from "@/lib/transactions-identity";
+import { resolveSessionAccounts, stableRef } from "@/lib/transactions-identity";
 import { randomUUID } from "node:crypto";
 import {
   getBankConnection,
@@ -113,7 +113,8 @@ export async function readBankSession(
     const references = session.accounts.map((entry) =>
       typeof entry === "string" ? { uid: entry } : entry,
     );
-    const identities = resolveAccountIdentities(
+    const accounts = resolveSessionAccounts(
+      session,
       connection.provider,
       connection.country,
       await Promise.all(
@@ -128,14 +129,7 @@ export async function readBankSession(
         }),
       ),
     );
-    session = {
-      ...session,
-      accounts: references.map((account, index) => ({
-        uid: account.uid,
-        name: account.name,
-        ...identities[index],
-      })),
-    };
+    session = { ...session, accounts };
     return { session, consent };
   } catch (error) {
     const failure = safeBankFailure(error);
@@ -234,6 +228,24 @@ function coverage(
     latest_booked_transaction_date: bookedDates.at(-1) ?? null,
   };
 }
+export function bankAccountScope(
+  connection: Pick<BankConnection, "subject" | "sessionId">,
+  accounts: EnableBankingSession["accounts"],
+) {
+  const { subject, sessionId } = connection;
+  const accountIdentities: Record<string, string> = {};
+  const accountAliases: Record<string, string[]> = {};
+  for (const account of accounts) {
+    if (typeof account === "string" || !account.stableIdentity) continue;
+    accountIdentities[account.uid] = account.stableIdentity;
+    const aliases = [accountRef({ subject, sessionId }, account.uid)];
+    if (account.legacyStableIdentity)
+      aliases.push(stableRef(subject, "acc", account.legacyStableIdentity));
+    accountAliases[account.uid] = aliases;
+  }
+  return { subject, sessionId, accountIdentities, accountAliases };
+}
+
 export async function readBankAccounts(
   connection: BankConnection,
   session: EnableBankingSession,
@@ -243,17 +255,7 @@ export async function readBankAccounts(
   status = "all",
   balances = false,
 ) {
-  const scope = {
-    subject: connection.subject,
-    sessionId: connection.sessionId,
-    accountIdentities: Object.fromEntries(
-      session.accounts.flatMap((account) =>
-        typeof account !== "string" && account.stableIdentity
-          ? [[account.uid, account.stableIdentity]]
-          : [],
-      ),
-    ),
-  };
+  const scope = bankAccountScope(connection, session.accounts);
   const selected = selectAccounts(session, scope, refs);
   async function fetchResource<T>(
     accountId: string,
@@ -339,6 +341,8 @@ export async function readBankAccounts(
         account: {
           accountId: account.uid,
           stableIdentity: account.stableIdentity,
+          legacyStableIdentity: account.legacyStableIdentity,
+          classificationAccountAliases: scope.accountAliases[account.uid],
           classificationAccountRef: accountRef(scope, account.uid),
           unsupportedTransactionRefs: new Array<string>(),
           name: account.name,

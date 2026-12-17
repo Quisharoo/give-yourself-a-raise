@@ -118,6 +118,7 @@ export type FinancialFilter = z.infer<typeof financialFiltersSchema>;
 export const financialFiltersSchema = z.object(financialFilterShape);
 export interface NormalizedTransaction {
   transactionRef: string | null;
+  alternateTransactionRef: string | null;
   overrideSupported: boolean;
   overrideReason: string | null;
   identityEvidence: string | null;
@@ -302,7 +303,11 @@ export function normalizeTransaction(
   accountId: string,
   transaction: EnableBankingTransaction,
   input: ClassificationInput = [],
-  context?: TransactionIdentity & { accountRef: string | null },
+  context?: TransactionIdentity & {
+    accountRef: string | null;
+    accountAliases?: string[];
+    alternateRef?: string | null;
+  },
 ): NormalizedTransaction {
   const rules = "rules" in input ? input.rules : input;
   const override =
@@ -372,7 +377,8 @@ export function normalizeTransaction(
               .includes(candidate.merchant_text.toLowerCase())
           : candidate.merchant_key === identity.key) &&
         (!candidate.account_ref ||
-          candidate.account_ref === context?.accountRef) &&
+          candidate.account_ref === context?.accountRef ||
+          context?.accountAliases?.includes(candidate.account_ref)) &&
         (candidate.zero_amount === undefined ||
           candidate.zero_amount ===
             (transactionMoney(transaction).magnitude.coefficient ===
@@ -452,6 +458,7 @@ export function normalizeTransaction(
   }
   return {
     transactionRef: context?.ref ?? null,
+    alternateTransactionRef: context?.alternateRef ?? null,
     overrideSupported: context?.supported ?? false,
     overrideReason: context
       ? context.reason
@@ -768,16 +775,26 @@ export function normalizeAccountTransactions(
       key &&
       counts.get(JSON.stringify(key)) === 1,
     );
-    const ref =
-      subject && account.stableIdentity && key
-        ? stableRef(
-            subject,
-            "txn",
-            JSON.stringify([account.stableIdentity, key]),
-          )
-        : null;
-    if (ref && account.unsupportedTransactionRefs?.includes(ref))
-      supported = false;
+    const primaryRef = subject && account.stableIdentity && key
+      ? stableRef(subject, "txn", JSON.stringify([account.stableIdentity, key]))
+      : null;
+    const legacyRef = subject && account.legacyStableIdentity && key
+      ? stableRef(subject, "txn", JSON.stringify([account.legacyStableIdentity, key]))
+      : null;
+    // Keep an existing legacy label editable through the same reference.
+    const usesLegacyOverride =
+      legacyRef &&
+      "overrides" in input &&
+      input.overrides.some((override) => override.transaction_ref === legacyRef) &&
+      !input.overrides.some((override) => override.transaction_ref === primaryRef);
+    const ref = usesLegacyOverride ? legacyRef : primaryRef;
+    const alternateRef = ref === primaryRef ? legacyRef : primaryRef;
+    const conflicting = Boolean(
+      [ref, alternateRef].some((candidate) =>
+        candidate && account.unsupportedTransactionRefs?.includes(candidate),
+      ),
+    );
+    if (conflicting) supported = false;
     const evidence = ref
       ? createHash("sha256")
           .update(
@@ -794,7 +811,9 @@ export function normalizeAccountTransactions(
       : null;
     return normalizeTransaction(account.accountId, transaction, input, {
       accountRef: accountReference,
+      accountAliases: account.classificationAccountAliases,
       ref,
+      alternateRef,
       supported,
       evidence,
       reason: supported
@@ -803,7 +822,7 @@ export function normalizeAccountTransactions(
           ? "stable_account_identity_unavailable"
           : !key
             ? "bank_transaction_identity_unavailable"
-            : account.unsupportedTransactionRefs?.includes(ref ?? "")
+            : conflicting
               ? "conflicting_bank_identity"
               : "duplicate_bank_identity",
     });

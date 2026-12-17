@@ -11,6 +11,7 @@ import { analyzeSpending } from "@/lib/analysis/engine";
 import { observeAccountTransactionIdentities } from "@/lib/analysis/identity-observation";
 import {
   bankDependencies,
+  bankAccountScope,
   readBankSession,
   readBankAccounts,
   safeBankFailure,
@@ -408,17 +409,7 @@ async function executeTool(
     );
   }
   const { session, consent } = sessionResult;
-  const scope = {
-    subject,
-    sessionId: connection.sessionId,
-    accountIdentities: Object.fromEntries(
-      session.accounts.flatMap((account) =>
-        typeof account !== "string" && account.stableIdentity
-          ? [[account.uid, account.stableIdentity]]
-          : [],
-      ),
-    ),
-  };
+  const scope = bankAccountScope(connection, session.accounts);
   async function currentAccountObservations() {
     const currentRefs = new Set(
       session.accounts.map((account) =>

@@ -1591,3 +1591,80 @@ test("MCP carries the renewal warning through provider failure, and exposes prov
     warning: null,
   });
 });
+
+test("reconnect uses the provider session hash and can still read legacy scoped rules and overrides", async (t) => {
+  const previousKey = process.env.BANK_CONNECTION_ENCRYPTION_KEY;
+  process.env.BANK_CONNECTION_ENCRYPTION_KEY = Buffer.alloc(32, 33).toString("base64");
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.BANK_CONNECTION_ENCRYPTION_KEY;
+    else process.env.BANK_CONNECTION_ENCRYPTION_KEY = previousKey;
+  });
+  const { stableRef } = await import("../transactions-identity");
+  const { dependencies } = syntheticBank();
+  const readRows = dependencies.getAllAccountTransactions;
+  dependencies.getAllAccountTransactions = async (...args) => (await readRows(...args)).slice(0, 3);
+  const baseConnection = (await dependencies.getBankConnection("owner"))!;
+  const hash = "synthetic-primary";
+  const details = { identification_hash: hash, currency: "EUR", cash_account_type: "CARD" };
+  let generation = 1;
+  dependencies.getBankConnection = async () => ({
+    ...baseConnection,
+    connectionId: `generation-${generation}`,
+    sessionId: `session-${generation}`,
+  });
+  dependencies.getSession = async () => ({
+    accounts: [`uid-${generation}`],
+    accounts_data: [{ uid: `uid-${generation}`, identification_hash: hash }],
+  });
+  dependencies.getAccountDetails = async () => details;
+  const getRef = async () => {
+    const status = content(await call(dependencies, "get_connection_status", {}));
+    const [account] = z.array(z.object({
+      account_ref: z.string(),
+      account_ref_stability: z.literal("stable"),
+    })).parse(status.accounts);
+    return account.account_ref;
+  };
+  const initialRef = await getRef();
+  const legacyIdentity = JSON.stringify(["Synthetic", "IE", hash, "EUR", "CARD"]);
+  const legacyRef = stableRef("owner", "acc", legacyIdentity);
+  const oldTransactionRef = stableRef("owner", "txn", JSON.stringify([legacyIdentity, ["entry", "private-entry-0"]]));
+  await call(dependencies, "find_transactions", range);
+  await dependencies.setTransactionOverride("owner", {
+    transaction_ref: oldTransactionRef,
+    purpose: "personal",
+    project: null,
+    flow_kind: null,
+  });
+  await dependencies.upsertFinancialRule("owner", {
+    id: "synthetic-scoped-rule",
+    priority: 1,
+    merchant_text: "Coffee kiosk",
+    account_ref: legacyRef,
+    direction: "debit",
+    except_amount: null,
+    purpose: "business",
+    project: null,
+    flow_kind: null,
+  });
+  generation = 2;
+  dependencies.getAccountDetails = async () => { throw new Error("Synthetic outage"); };
+  assert.equal(await getRef(), initialRef, "Use the bank's session hash through a details outage");
+  dependencies.getAccountDetails = async () => ({ ...details, currency: "GBP" });
+  assert.equal(await getRef(), initialRef, "Account metadata can change without changing its identity");
+  dependencies.getAccountDetails = async () => details;
+  const result = await call(dependencies, "find_transactions", {
+    ...range,
+    account_refs: [legacyRef],
+    limit: 50,
+  });
+  assert.equal(result.isError, undefined);
+  const rows = z.array(z.object({
+    account_ref: z.string(),
+    transaction_ref: z.string(),
+    purpose_source: z.string(),
+  })).parse(content(result).transactions);
+  assert.ok(rows.every((row) => row.account_ref === initialRef));
+  assert.equal(rows.find((row) => row.transaction_ref === oldTransactionRef)?.purpose_source, "transaction_override");
+  assert.ok(rows.some((row) => row.purpose_source === "user_rule"));
+});

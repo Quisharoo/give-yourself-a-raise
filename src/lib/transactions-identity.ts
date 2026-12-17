@@ -2,6 +2,7 @@ import {
   enableBankingAccountDetailsSchema,
   type AccountRefStability,
   type EnableBankingAccountDetails,
+  type EnableBankingSession,
 } from "./enable-banking/types";
 import { createHmac } from "node:crypto";
 
@@ -30,6 +31,7 @@ export function stableRef(
 export interface ResolvedAccountIdentity {
   details?: EnableBankingAccountDetails;
   stableIdentity?: string;
+  legacyStableIdentity?: string;
   refStability: AccountRefStability;
 }
 
@@ -37,40 +39,89 @@ export interface ResolvedAccountIdentity {
 export type AccountDetailsResult = { raw: unknown } | "unavailable";
 
 /**
- * The one owner of account identity: decides, for every account in a session,
- * which identity its ref is built from and why.
+ * Resolve against the provider's session account list, which carries the
+ * reconnect-stable primary hash even when account details cannot be fetched.
  */
+export function resolveSessionAccounts(
+  session: EnableBankingSession,
+  provider: string,
+  country: string,
+  results: AccountDetailsResult[],
+) {
+  const identities = resolveAccountIdentities(
+    provider,
+    country,
+    results,
+    session.accounts.map((entry) => {
+      const uid = typeof entry === "string" ? entry : entry.uid;
+      const matches = session.accounts_data?.filter((item) => item.uid === uid);
+      return matches?.length === 1 ? matches[0].identification_hash : undefined;
+    }),
+  );
+  return session.accounts.map((entry, index) => ({
+    uid: typeof entry === "string" ? entry : entry.uid,
+    name: typeof entry === "string" ? undefined : entry.name,
+    ...identities[index],
+  }));
+}
+
 export function resolveAccountIdentities(
   provider: string,
   country: string,
   results: AccountDetailsResult[],
+  sessionHashes: Array<string | undefined> = [],
 ): ResolvedAccountIdentity[] {
-  const resolved = results.map((result): ResolvedAccountIdentity => {
-    if (result === "unavailable") return { refStability: "details_unavailable" };
-    const parsed = enableBankingAccountDetailsSchema.safeParse(result.raw);
-    if (!parsed.success) return { refStability: "details_invalid" };
-    const details = parsed.data;
-    if (!details.identification_hash)
-      return { details, refStability: "no_identification_hash" };
+  const resolved = results.map((result, index): ResolvedAccountIdentity => {
+    const parsed =
+      result === "unavailable"
+        ? undefined
+        : enableBankingAccountDetailsSchema.safeParse(result.raw);
+    const details = parsed?.success ? parsed.data : undefined;
+    const sessionHash = enableBankingAccountDetailsSchema.shape.identification_hash
+      .safeParse(sessionHashes[index]);
+    const hash =
+      (sessionHash.success ? sessionHash.data : undefined) ??
+      details?.identification_hash;
+    if (!hash) {
+      const refStability =
+        result === "unavailable"
+          ? "details_unavailable"
+          : details ? "no_identification_hash" : "details_invalid";
+      return { details, refStability };
+    }
+    const legacyStableIdentity =
+      details?.identification_hash === hash
+        ? JSON.stringify([
+            provider, country, hash,
+            details.currency ?? null,
+            details.cash_account_type ?? null,
+          ])
+        : undefined;
     return {
       details,
       refStability: "stable",
-      stableIdentity: JSON.stringify([
-        provider,
-        country,
-        details.identification_hash,
-        details.currency ?? null,
-        details.cash_account_type ?? null,
-      ]),
+      stableIdentity: JSON.stringify(["provider-account-v2", provider, country, hash]),
+      legacyStableIdentity,
     };
   });
-  const counts = new Map<string, number>();
-  for (const { stableIdentity } of resolved)
-    if (stableIdentity)
-      counts.set(stableIdentity, (counts.get(stableIdentity) ?? 0) + 1);
-  return resolved.map((account) =>
-    account.stableIdentity && counts.get(account.stableIdentity) !== 1
-      ? { details: account.details, refStability: "duplicate_identity" }
-      : account,
-  );
+  const primaryCounts = new Map<string, number>();
+  const legacyCounts = new Map<string, number>();
+  for (const { stableIdentity, legacyStableIdentity } of resolved) {
+    if (stableIdentity) primaryCounts.set(stableIdentity, (primaryCounts.get(stableIdentity) ?? 0) + 1);
+    if (legacyStableIdentity) legacyCounts.set(legacyStableIdentity, (legacyCounts.get(legacyStableIdentity) ?? 0) + 1);
+  }
+  return resolved.map((account) => {
+    const { stableIdentity, legacyStableIdentity, details } = account;
+    if (!stableIdentity || primaryCounts.get(stableIdentity) === 1) return account;
+    // Some distinct accounts shared a bank hash in the old scheme. Preserve
+    // established refs only if details disambiguate every account in that group.
+    const group = resolved.filter((item) => item.stableIdentity === stableIdentity);
+    if (
+      legacyStableIdentity &&
+      legacyCounts.get(legacyStableIdentity) === 1 &&
+      group.every((item) => item.legacyStableIdentity)
+    )
+      return { details, stableIdentity: legacyStableIdentity, refStability: "stable" };
+    return { details, refStability: "duplicate_identity" };
+  });
 }

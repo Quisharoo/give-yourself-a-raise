@@ -14,7 +14,8 @@ import {
   getAccountDetails,
   hasEnableBankingConfig,
 } from "@/lib/enable-banking/client";
-import { resolveAccountIdentities } from "@/lib/transactions-identity";
+import { bankAccountScope } from "@/lib/banking/reader";
+import { resolveSessionAccounts } from "@/lib/transactions-identity";
 import { writeEnableBankingCapture } from "@/lib/enable-banking/local-capture";
 
 export const runtime = "nodejs";
@@ -58,7 +59,8 @@ export async function GET(request: NextRequest) {
       extractPsuHeaders(request.headers),
     );
 
-    const identities = resolveAccountIdentities(
+    const resolved = resolveSessionAccounts(
+      overview.session,
       connection.provider,
       connection.country,
       await Promise.all(
@@ -69,21 +71,13 @@ export async function GET(request: NextRequest) {
         ),
       ),
     );
+    const scope = bankAccountScope(connection, resolved);
     overview.accounts.forEach((account, index) => {
-      account.stableIdentity = identities[index].stableIdentity;
+      account.stableIdentity = resolved[index].stableIdentity;
+      account.legacyStableIdentity = resolved[index].legacyStableIdentity;
+      account.classificationAccountRef = accountRef(scope, account.accountId);
+      account.classificationAccountAliases = scope.accountAliases[account.accountId];
     });
-    const accountIdentities = Object.fromEntries(
-      overview.accounts.flatMap((account) =>
-        account.stableIdentity
-          ? [[account.accountId, account.stableIdentity]]
-          : [],
-      ),
-    );
-    for (const account of overview.accounts)
-      account.classificationAccountRef = accountRef(
-        { subject, sessionId, accountIdentities },
-        account.accountId,
-      );
     const range = dateRange(dateFrom, dateTo);
     const rules = await getClassificationSnapshot(subject);
     await observeAccountTransactionIdentities(overview.accounts, rules);
