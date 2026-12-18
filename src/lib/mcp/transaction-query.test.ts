@@ -53,6 +53,20 @@ function run(
   );
 }
 
+test("full detail preserves distinct provider dates and reports a missing booking date", () => {
+  const rows = [
+    transaction(1, { value_date: "2026-01-16" }),
+    transaction(2, { booking_date: null, value_date: "2026-01-17" }),
+  ];
+  assert.deepEqual(run(rows).transactions?.map(({ date, booking_date, value_date }) =>
+    [date, booking_date, value_date]), [
+    ["2026-01-17", null, "2026-01-17"],
+    ["2026-01-15", "2026-01-15", "2026-01-16"],
+  ]);
+  assert.ok(run(rows, { detail: "compact" }).transactions?.every((row) =>
+    !("booking_date" in row) && !("value_date" in row)));
+});
+
 test("traverses 738 rows without omissions through deterministic cursors even when bank order changes", () => {
   const transactions = Array.from({ length: 736 }, (_, i) => transaction(i));
   transactions.push(transaction(10), transaction(10));
